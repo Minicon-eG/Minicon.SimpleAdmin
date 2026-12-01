@@ -98,8 +98,7 @@ public class AppPoolChecker : IAppPoolChecker
             try
             {
                 // Check if there's specific config for this pool
-                var poolConfig = config.Pools.FirstOrDefault(p =>
-                    p.Name.Equals(poolName, StringComparison.OrdinalIgnoreCase));
+                var poolConfig = ResolveOverride(config, poolName);
 
                 var state = await CheckAppPoolAsync(poolName, poolConfig, defaults);
 
@@ -164,6 +163,28 @@ public class AppPoolChecker : IAppPoolChecker
     }
 
     /// <summary>
+    /// Resolves the per-pool override (thresholds) for a given AppPool name.
+    /// Order of resolution:
+    /// 1. exact name match (case-insensitive) – always wins over a wildcard pattern
+    /// 2. first entry in list order whose wildcard pattern matches the pool name
+    /// Only entries with <see cref="AppPoolConfig.Enabled"/> = true count as an override.
+    /// </summary>
+    internal static AppPoolConfig? ResolveOverride(AppPoolChecksConfig config, string poolName)
+    {
+        var candidates = config.Pools?.Where(p => p is { Enabled: true }).ToList() ?? new List<AppPoolConfig>();
+        if (candidates.Count == 0)
+            return null;
+
+        var exact = candidates.FirstOrDefault(p =>
+            p.Name.Equals(poolName, StringComparison.OrdinalIgnoreCase));
+        if (exact != null)
+            return exact;
+
+        // Wildcard fallback: first matching pattern in list order
+        return candidates.FirstOrDefault(p => MatchesWildcard(poolName, p.Name));
+    }
+
+    /// <summary>
     /// Checks if a pool name matches any pattern in the ignore list
     /// Supports wildcards: "Legacy*", "*Test*", "Dev_*"
     /// </summary>
@@ -184,7 +205,7 @@ public class AppPoolChecker : IAppPoolChecker
     /// <summary>
     /// Simple wildcard matching (* only)
     /// </summary>
-    private static bool MatchesWildcard(string text, string pattern)
+    internal static bool MatchesWildcard(string text, string pattern)
     {
         if (string.IsNullOrEmpty(pattern))
             return false;

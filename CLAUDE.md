@@ -28,7 +28,7 @@ dotnet pack  Minicon.SimpleAdmin.slnx -c Release -o local-feed --no-build
 ```
 
 ### Versioning
-- All package `Version` properties are kept in sync across the `*.csproj` files (currently `2.40.0`).
+- All package `Version` properties are kept in sync across the `*.csproj` files (currently `2.41.0`).
 - Bump every package's `<Version>` together — mixed package versions across the seven projects will break consumers because they all depend on each other.
 - `GeneratePackageOnBuild=true` is set on each publishable project, so a Release build emits `.nupkg` files automatically.
 
@@ -38,6 +38,7 @@ dotnet pack  Minicon.SimpleAdmin.slnx -c Release -o local-feed --no-build
 ### Source Extraction in Consumers (v2.32.0)
 - The WebUI project enforces the Razor source generator (v2.38.1), including against host `Directory.Build.props`/`.targets`, environment settings and global `-p:UseRazorSourceGenerator=false`: views need access to `internal` types in the same assembly. `TreatAsLocalProperty` is limited to this property; explicit SDK imports set it after the common .NET targets and before Razor selects its compilation path.
 - Every package additionally ships its project files under `sources/` (copied via `obj/simpleadmin-sources/` because NuGet drops `Content` items with `Pack=false`, which Razor sets on all `.cshtml`) and the shared files (`Directory.Build.props`, `build/`, README, LICENSE) under `sources-root/`.
+- **CHANGELOG lookup (v2.41.0)**: `_SimpleAdminRepoRoot` in `src/Directory.Build.props` searches **the own folder of `Directory.Build.props` first** and only then the parent folder. A host that builds the WebUI from the extracted sources (`SimpleAdmin.Sources/`) inside a host repo with its own `README.md` used to resolve the host root, so `CHANGELOG.md` was not embedded and the page „Neuigkeiten“ stayed empty ("Für diese Version sind keine Versionshinweise enthalten").
 - `src/build/Minicon.SimpleAdmin.Sources.targets` is packed as `buildTransitive/<PackageId>.targets`: on build, the host extracts every referenced SimpleAdmin package to `SimpleAdmin.Sources/<PackageId>/` (re-extracted only when the package path/version changes, marker `.simpleadmin-package`; local edits are overwritten on upgrade). The folder is added to `DefaultItemExcludes`, so the host keeps compiling against the package DLLs. Opt-out: `<SimpleAdminExtractSources>false</SimpleAdminExtractSources>`, target folder: `SimpleAdminSourcesDirectory`.
 - Customer namespace: `<SimpleAdminSourcesNamespace>Kunde.Monitoring</SimpleAdminSourcesNamespace>` replaces the token `Minicon.SimpleAdmin` (whole identifier, not after `Minicon-eG/`) in text files and in file/folder names during extraction (inline `RoslynCodeTaskFactory` task — netstandard2.0, so no `Path.GetRelativePath`). Namespaces, project names, `_content/<PackageId>` paths and logger categories stay consistent; LICENSE, `Authors` and repository URLs are kept. Keep `Minicon.SimpleAdmin` as the only spelling of the prefix in code so the rename stays complete.
 - Test project (v2.36.0): the **Worker** package additionally packs `src/Minicon.SimpleAdmin.Tests` (without bin/obj/TestResults) under `sources-tests/` (target `_SimpleAdminPackTestSources` in `Directory.Build.props`). With `<SimpleAdminExtractTests>true</SimpleAdminExtractTests>` (default false) the host extracts it to `<SimpleAdminSourcesDirectory>/<Prefix>.Tests/` (own marker, renamed like the rest incl. `InternalsVisibleTo`). It references all six projects, so Worker and WebUI host must share one `SimpleAdminSourcesDirectory` (e.g. `../SimpleAdmin.Sources`); the build diagnoses missing WebUI sources (a message for explicitly configured folders, a warning for a missing sibling in the relative default folder; unchanged states are reported once). Verified end-to-end: packed → two hosts with `Kunde.Monitoring` → `dotnet test` on the extracted project passes. Keep tests free of repo-relative paths so they keep working when extracted.
@@ -265,7 +266,7 @@ Problems are re-derived on every read, so their start time is persisted separate
 ### Feature Toggles
 - `SystemMetrics`: always on
 - `Services`: on by default; per-server `server.checks.services.enabled` defaults true
-- `AppPools`: **off** by default — opt-in globally AND per-server
+- `AppPools`: **off** by default — opt-in globally AND per-server; per-pool thresholds (memory warning/critical, uptime warning) override the global `features.appPools.defaults` — see "Per-Pool AppPool Thresholds" below
 - `EventLog`: **off** by default; central long-term ignore rules via `features.eventLog.ignoreRules` (see below)
 - `Certificates`: **off** by default — opt-in globally AND per-server (expiry mails come from the central notifier, not a certificate-specific toggle)
 - `Acknowledge`: on by default
@@ -275,6 +276,13 @@ Problems are re-derived on every read, so their start time is persisted separate
 - `ScheduledTasks`: **off** by default — opt-in globally (`features.scheduledTasks.enabled`) AND per-server (`server.checks.scheduledTasks.enabled` + at least one watch pattern); control from the WebUI is a host setting (appsettings `ScheduledTasks`, see below)
 - `EmailMonitoring`: no global toggle — enabled purely per-server (`emailProbes.enabled` / `emailDelivery.enabled`)
 - `Notifications`: **off** by default — opt-in (`features.notifications.enabled`); a worker becomes a notifier when its hostname is in `features.notifications.notifierServers` (no `--notify` flag)
+
+### Per-Pool AppPool Thresholds (v2.41.0)
+Global defaults live in `features.appPools.defaults` (`memoryWarningMB`, `memoryCriticalMB`, `uptimeWarningHours`; Settings → Features). A per-server `checks.appPools.pools[]` entry (`AppPoolConfig`) overrides them per pool: `memoryWarningMB`, `memoryCriticalMB`, `uptimeWarningHours` (`int?`, `null` = global value). In the WebUI (Servers → Edit → "AppPool-Überwachung") the pools are bound as rows (`AppPoolOverrideRowViewModel`); the manual mode edits `Pools`, the auto-discovery mode edits `Overrides` ("Abweichende Grenzen") — both are saved as `pools[]`, only the list of the active mode is persisted (posted markers `PoolsPosted`/`OverridesPosted` distinguish an empty list from an old form).
+- **Override resolution** (`AppPoolChecker.ResolveOverride`, identical in both modes): an exact pool name (case-insensitive) always wins; otherwise the first entry in list order whose wildcard pattern matches; entries with `enabled: false` do not apply.
+- **Validation**: every value > 0, warning < critical; if only one memory value is set it is checked against the global counterpart (`AppPoolChecksViewModel.ValidateThresholds`). The same rule applies to the global defaults (`AppPoolDefaultsValidator`, used by `SettingsController.Features`).
+- Unknown fields of an entry are preserved per name (`ConfigurationService.StableListKey` → `AppPoolConfig:<name>`); a row never inherits the display name or unknown fields of another row.
+- The effective limits per pool are shown in Status → Details.
 
 ### Event Log Ignore Rules (v2.22.0)
 Central long-term suppression of known event log noise, configured in `features.eventLog.ignoreRules` (UI: Settings → Features → "Event-Log: Ignorier-Regeln").

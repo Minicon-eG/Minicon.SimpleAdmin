@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Minicon.SimpleAdmin.WebUI.Helpers;
 using Minicon.SimpleAdmin.WebUI.Services;
+using Minicon.SimpleAdmin.WebUI.ViewModels;
 using Minicon.SimpleAdmin.Models.Config;
 
 namespace Minicon.SimpleAdmin.WebUI.Controllers;
@@ -99,6 +100,16 @@ public class SettingsController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Features(FeaturesViewModel model)
     {
+        // Die globalen AppPool-Grenzen: dieselbe Prüfung wie bei den Werten je Pool
+        // (Warngrenze < Kritischgrenze, beide > 0). Die Meldung hängt am Feld.
+        model.Features ??= new FeaturesConfig();
+        model.Features.AppPools ??= new AppPoolFeatureConfig();
+        model.Features.AppPools.Defaults ??= new AppPoolDefaults();
+        foreach (var error in AppPoolDefaultsValidator.Validate(model.Features.AppPools.Defaults))
+        {
+            ModelState.AddModelError($"Features.AppPools.Defaults.{error.Field}", error.Message);
+        }
+
         if (!ModelState.IsValid)
         {
             return View(model);

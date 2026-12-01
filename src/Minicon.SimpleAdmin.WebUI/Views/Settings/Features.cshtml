@@ -81,18 +81,40 @@
                         </p>
                         <hr />
                         <h6>Standard-Schwellwerte:</h6>
+                        @{
+                            var appPoolWarningError = ViewData.ModelState["Features.AppPools.Defaults.MemoryWarningMB"];
+                            var appPoolCriticalError = ViewData.ModelState["Features.AppPools.Defaults.MemoryCriticalMB"];
+                            string FieldError(Microsoft.AspNetCore.Mvc.ModelBinding.ModelStateEntry? entry) =>
+                                entry == null || entry.Errors.Count == 0
+                                    ? string.Empty
+                                    : string.Join(" ", entry.Errors.Select(e => e.ErrorMessage));
+                        }
                         <div class="row g-2">
                             <div class="col-6">
                                 <label class="form-label small">Memory Warning (MB)</label>
                                 <input type="number" name="Features.AppPools.Defaults.MemoryWarningMB"
                                        value="@Model.Features.AppPools.Defaults.MemoryWarningMB"
-                                       class="form-control form-control-sm" min="100" />
+                                       class="form-control form-control-sm @(appPoolWarningError?.Errors.Count > 0 ? "is-invalid" : "")" min="100" />
+                                @{
+                                    var warningErrorText = FieldError(appPoolWarningError);
+                                }
+                                @if (!string.IsNullOrEmpty(warningErrorText))
+                                {
+                                    <div class="invalid-feedback d-block">@warningErrorText</div>
+                                }
                             </div>
                             <div class="col-6">
                                 <label class="form-label small">Memory Critical (MB)</label>
                                 <input type="number" name="Features.AppPools.Defaults.MemoryCriticalMB"
                                        value="@Model.Features.AppPools.Defaults.MemoryCriticalMB"
-                                       class="form-control form-control-sm" min="100" />
+                                       class="form-control form-control-sm @(appPoolCriticalError?.Errors.Count > 0 ? "is-invalid" : "")" min="100" />
+                                @{
+                                    var criticalErrorText = FieldError(appPoolCriticalError);
+                                }
+                                @if (!string.IsNullOrEmpty(criticalErrorText))
+                                {
+                                    <div class="invalid-feedback d-block">@criticalErrorText</div>
+                                }
                             </div>
                             <div class="col-12">
                                 <label class="form-label small">Uptime Warning (Stunden)</label>

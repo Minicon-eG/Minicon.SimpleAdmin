@@ -362,6 +362,9 @@ service types, feature toggles and the PRTG/NetScaler endpoints. Supported featu
 
 - System metrics (CPU/memory/disk) with status smoothing to prevent alert fatigue
 - IIS application-pool, Windows-service, event-log and certificate checks
+- **Per-pool application-pool limits**: memory (warning/critical) and uptime thresholds
+  can be overridden per pool (exact name or wildcard) in the admin UI; the global
+  defaults under *Einstellungen → Features* apply to all other pools
 - Event log **ignore rules** — suppress known noise long-term, scoped to all or
   specific servers (wildcards), with reason and optional expiry
 - SQL query checks (row-count and column assertions)
@@ -395,6 +398,26 @@ service types, feature toggles and the PRTG/NetScaler endpoints. Supported featu
 
 The admin UI ships a complete German documentation page (**/Documentation**)
 covering every check type, the notifier, authentication and the REST API.
+
+## IIS application-pool limits — per pool
+
+The global thresholds for memory (warning/critical) and uptime live in
+`features.appPools.defaults` and are edited under
+*Einstellungen → Features → AppPool-Monitoring*. They apply to every pool.
+
+Per pool, the limits can be overridden in the admin UI under
+*Server → [Server bearbeiten] → Server-Checks → IIS AppPool-Überwachung*:
+
+- **Manual mode:** each row of the pool list carries its own
+  `Warnung ab (MB)`, `Kritisch ab (MB)` and `Uptime-Warnung (h)`.
+- **Auto-discovery mode:** the section *Abweichende Grenzen* holds the overrides —
+  an exact pool name or a wildcard pattern with the same three fields.
+
+An empty field keeps the global value (the placeholder shows it). Resolution per
+pool: an exact name always wins (case-insensitive); otherwise the first matching
+wildcard pattern in list order wins; entries with `enabled: false` do not apply.
+
+The effective limits are shown per pool in the server detail view.
 
 ## License
 

@@ -410,6 +410,14 @@ public class ConfigurationService
         Server server when !string.IsNullOrWhiteSpace(server.Name) => nameof(Server) + ":" + server.Name,
         ServiceType serviceType when !string.IsNullOrWhiteSpace(serviceType.Type) => nameof(ServiceType) + ":" + serviceType.Type,
         Domain domain when !string.IsNullOrWhiteSpace(domain.Name) => nameof(Domain) + ":" + domain.Name,
+        // Die AppPools werden über ihren Namen identifiziert (Groß-/Kleinschreibung wird nicht
+        // beachtet). Ohne diesen Schlüssel würden die unbekannten Felder positionsweise
+        // vererbt: beim Löschen eines Eintrags und Anlegen eines neuen (gleiche Listenlänge)
+        // bekäme der verbleibende Pool die Zusatzfelder des gelöschten.
+        // Mehrdeutige Schlüssel (zwei Einträge mit gleichem Namen) werden von
+        // PreserveUnknownValues verworfen – es wird dann kein Feld geerbt.
+        AppPoolConfig appPool when !string.IsNullOrWhiteSpace(appPool.Name) =>
+            nameof(AppPoolConfig) + ":" + appPool.Name,
         // Die überwachten Verzeichnisse und die Log-Scans haben keinen eindeutigen Namen
         // (der Kopier-Knopf hängt " (Kopie)" an). Der Schlüssel besteht aus Name und Pfad:
         // die Kopie hat einen anderen Namen, der Pfad bleibt gleich. Damit folgen die

@@ -1107,11 +1107,34 @@ $.version != deprecated</code></pre>
                 </table>
 
                 <div class="doc-card info">
-                    <strong><i class="bi bi-info-circle me-2"></i>Keine Pool-spezifischen Schwellwerte in der UI</strong><br>
-                    Speicher- und Laufzeit-Schwellwerte werden ausschließlich global konfiguriert.
-                    Per-Pool-Overrides sind technisch möglich, aber bewusst nicht in der UI exponiert,
-                    um die Konfiguration überschaubar zu halten.
+                    <strong><i class="bi bi-info-circle me-2"></i>Grenzen je Pool abweichend setzen</strong><br />
+                    Die globalen Standardwerte gelten für alle Pools. Unter
+                    <em>Server → [Server bearbeiten] → Server-Checks → IIS AppPool-Überwachung</em>
+                    kann je Pool ein eigener Wert eingetragen werden:
+                    <ul class="mb-0 mt-2">
+                        <li><strong>Manueller Modus:</strong> Die Grenzen stehen direkt in der Zeile des Pools.</li>
+                        <li><strong>Auto-Discovery:</strong> Im Bereich <em>Abweichende Grenzen</em> wird ein Pool
+                            (exakter Name) oder eine Gruppe von Pools (Wildcard) vom globalen Wert abweichend konfiguriert.</li>
+                        <li>Ein <strong>leeres Feld</strong> verwendet weiterhin den globalen Wert; der Platzhalter zeigt ihn an.</li>
+                        <li>Die globale <strong>Warngrenze</strong> muss kleiner sein als die globale
+                            <strong>Kritischgrenze</strong> – dieselbe Prüfung gilt für abweichende Pool-Werte.</li>
+                    </ul>
                 </div>
+
+                <h4>Auflösung der Pool-Grenzen</h4>
+                <p>
+                    Für jeden überwachten Pool wird die wirksame Grenze so ermittelt:
+                </p>
+                <ul>
+                    <li><strong>Exakter Name</strong> (Groß-/Kleinschreibung wird nicht beachtet) hat immer Vorrang.</li>
+                    <li>Passt kein exakter Name, gewinnt das <strong>erste passende Wildcard-Muster</strong> in der Listenreihenfolge.</li>
+                    <li>Deaktivierte Einträge wirken nicht als Überschreibung.</li>
+                    <li>Findet sich kein Eintrag, gilt der globale Standardwert.</li>
+                </ul>
+                <p>
+                    Die wirksamen Grenzen werden je Pool in der Detail-Ansicht des Servers neben dem
+                    Arbeitsspeicher und der Laufzeit angezeigt.
+                </p>
 
                 <h4>Erkennungsmodi</h4>
                 <table class="table table-bordered">
@@ -1135,9 +1158,10 @@ $.version != deprecated</code></pre>
                             <td><strong>Manuell</strong></td>
                             <td>
                                 Nur explizit konfigurierte Pools werden überwacht. Geeignet, wenn nur
-                                wenige bestimmte Pools relevant sind.
+                                wenige bestimmte Pools relevant sind. Je Pool können abweichende Grenzen
+                                gesetzt werden.
                             </td>
-                            <td>Checkbox deaktivieren; Pools einzeln in der Liste <em>Zu überwachende AppPools</em> eintragen</td>
+                            <td>Checkbox deaktivieren; Pools einzeln in der Liste <em>Zu überwachende AppPools</em> eintragen und optional je Pool die Grenzen</td>
                         </tr>
                     </tbody>
                 </table>

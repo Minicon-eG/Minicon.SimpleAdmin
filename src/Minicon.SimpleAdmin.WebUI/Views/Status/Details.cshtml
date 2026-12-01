@@ -487,8 +487,8 @@ else
                         <tr>
                             <th>Name</th>
                             <th>Status</th>
-                            <th>Arbeitsspeicher</th>
-                            <th>Uptime</th>
+                            <th>Arbeitsspeicher <small class="text-muted fw-normal">(Grenzen: Warnung / kritisch)</small></th>
+                            <th>Uptime <small class="text-muted fw-normal">(Grenze)</small></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -521,9 +521,17 @@ else
                                     @if (pool.Value.Status == StateNs.AppPoolStatus.Running && pool.Value.WorkerProcessId.HasValue)
                                     {
                                         <span class="badge @memBadge">@pool.Value.MemoryMB.ToString("F0") MB</span>
+                                        @* Die effektiven Grenzen (Wert aus dem Pool-Override, sonst der globale Wert). *@
                                         if (pool.Value.MemoryWarningMB > 0)
                                         {
-                                            <small class="text-muted ms-1">/ @pool.Value.MemoryWarningMB MB</small>
+                                            <small class="text-muted ms-1" title="Warnung ab @pool.Value.MemoryWarningMB MB, kritisch ab @pool.Value.MemoryCriticalMB MB">
+                                                / @pool.Value.MemoryWarningMB
+                                                @if (pool.Value.MemoryCriticalMB > 0)
+                                                {
+                                                    <span>/ @pool.Value.MemoryCriticalMB</span>
+                                                }
+                                                MB
+                                            </small>
                                         }
                                     }
                                     else

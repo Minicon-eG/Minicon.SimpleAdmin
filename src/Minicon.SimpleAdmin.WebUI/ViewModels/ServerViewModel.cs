@@ -1507,6 +1507,11 @@ public class ServiceCheckViewModel
 /// <summary>
 /// ViewModel for AppPool checks configuration
 /// Supports two modes: Auto-Discovery (with ignore list) or Manual (with explicit pool list)
+/// <para>
+/// The pools are bound as rows (name + thresholds) instead of plain strings, so that every pool
+/// can carry its own memory/uptime limits. The row lists of both modes are posted; only the list
+/// of the active mode is saved.
+/// </para>
 /// </summary>
 public class AppPoolChecksViewModel
 {
@@ -1519,27 +1524,104 @@ public class AppPoolChecksViewModel
     [Display(Name = "Ignorierte Pools")]
     public List<string> IgnoredPools { get; set; } = new();
 
+    /// <summary>
+    /// Pools of the manual mode (name + optional thresholds). Saved as <c>Pools</c>.
+    /// </summary>
     [Display(Name = "Manuell konfigurierte Pools")]
+    public List<AppPoolOverrideRowViewModel> Pools { get; set; } = new();
+
+    /// <summary>
+    /// Deviating thresholds in the auto-discovery mode. Saved as <c>Pools</c> as well.
+    /// </summary>
+    [Display(Name = "Abweichende Grenzen")]
+    public List<AppPoolOverrideRowViewModel> Overrides { get; set; } = new();
+
+    /// <summary>
+    /// Marker: the form posted the override section. Only if the marker is missing (old form)
+    /// the existing list is kept; with the marker and an empty list the list is saved empty.
+    /// </summary>
+    public bool OverridesPosted { get; set; }
+
+    /// <summary>
+    /// Marker: the form posted the manual pool section. Only if the marker is missing (old form)
+    /// the existing list is kept; with the marker and an empty list the list is saved empty.
+    /// </summary>
+    public bool PoolsPosted { get; set; }
+
+    /// <summary>
+    /// Compatibility list of the pool names (manual mode). It is filled from <see cref="Pools"/>
+    /// and used as fallback if the row list is empty.
+    /// </summary>
+    [Display(Name = "Manuell konfigurierte Pools (Namen)")]
     public List<string> ManualPools { get; set; } = new();
 
+    /// <summary>
+    /// The global AppPool defaults (<c>features.appPools.defaults</c>). They are not posted
+    /// back – the server sets them before rendering the form, so that the view can show the
+    /// global value as placeholder of an empty per-pool threshold.
+    /// </summary>
+    [Microsoft.AspNetCore.Mvc.ModelBinding.BindNever]
+    public AppPoolDefaults? Defaults { get; set; }
+
+    /// <summary>
+    /// Builds the config. Only the row list of the active mode is saved; the other one is dropped.
+    /// <para>
+    /// The posted markers (<see cref="PoolsPosted"/>/<see cref="OverridesPosted"/>) decide whether an
+    /// empty list really means "empty" (new form) or "the old form did not post this section"
+    /// (then the existing list is kept unchanged).
+    /// </para>
+    /// <para>
+    /// The row itself is authoritative: only the values posted with the row are used. Unknown
+    /// fields come exclusively from the hidden <c>UnknownFieldsJson</c> field – an entry never
+    /// inherits the display name or the unknown fields of another entry.
+    /// </para>
+    /// </summary>
     public AppPoolChecksConfig ToAppPoolChecksConfig(AppPoolChecksConfig? original = null)
     {
-        var originalByName = original?.Pools?
-            .ToDictionary(p => p.Name, p => p, StringComparer.OrdinalIgnoreCase)
-            ?? new();
+        var originalByName = new Dictionary<string, AppPoolConfig>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pool in original?.Pools ?? new List<AppPoolConfig>())
+        {
+            if (string.IsNullOrWhiteSpace(pool.Name))
+                continue;
+            originalByName[pool.Name] = pool;
+        }
+
+        var rows = DiscoverAll ? Overrides : Pools;
+
+        List<AppPoolConfig> pools;
+
+        if (rows.Count == 0 && DiscoverAll && !OverridesPosted && original?.Pools is { Count: > 0 })
+        {
+            // Fallback: the auto-discovery mode has no override section yet (old form). The existing
+            // overrides are taken over unchanged, so nothing gets lost on save.
+            pools = original.Pools.ToList();
+        }
+        else if (rows.Count == 0 && !DiscoverAll && !PoolsPosted && ManualPools.Count > 0)
+        {
+            // Fallback: an old form (or an old view) only posts the plain name list. The existing
+            // entries are taken over unchanged (incl. thresholds, display name and unknown fields),
+            // new names get an enabled entry without thresholds.
+            pools = ManualPools
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => originalByName.TryGetValue(name, out var orig)
+                    ? orig
+                    : new AppPoolConfig { Name = name, Enabled = true })
+                .ToList();
+        }
+        else
+        {
+            pools = rows
+                .Where(row => !string.IsNullOrWhiteSpace(row.Name))
+                .Select(row => row.ToAppPoolConfig())
+                .ToList();
+        }
 
         return new AppPoolChecksConfig
         {
             Enabled = Enabled,
             DiscoverAll = DiscoverAll,
             IgnoredPools = IgnoredPools,
-            Pools = DiscoverAll
-                ? new List<AppPoolConfig>()
-                : ManualPools.Select(name =>
-                    originalByName.TryGetValue(name, out var orig)
-                        ? orig
-                        : new AppPoolConfig { Name = name, Enabled = true }
-                  ).ToList()
+            Pools = pools
         };
     }
 
@@ -1550,14 +1632,190 @@ public class AppPoolChecksViewModel
             return new AppPoolChecksViewModel();
         }
 
+        var rows = config.Pools?
+            .Select(p => AppPoolOverrideRowViewModel.FromAppPoolConfig(p))
+            .ToList() ?? new List<AppPoolOverrideRowViewModel>();
+
         return new AppPoolChecksViewModel
         {
             Enabled = config.Enabled,
             DiscoverAll = config.DiscoverAll,
             IgnoredPools = config.IgnoredPools ?? new List<string>(),
+            // In the auto-discovery mode the pools are only overrides; in the manual mode they are
+            // the monitored pools.
+            Pools = config.DiscoverAll ? new List<AppPoolOverrideRowViewModel>() : rows,
+            Overrides = config.DiscoverAll ? rows : new List<AppPoolOverrideRowViewModel>(),
             ManualPools = config.Pools?.Select(p => p.Name).ToList() ?? new List<string>()
         };
     }
+
+    /// <summary>
+    /// Validates the per-pool thresholds.
+    /// <para>
+    /// Rules: every value must be greater than zero; the warning threshold must be lower than the
+    /// critical threshold. If only one of both is set, it is checked against the global value of
+    /// the other one.
+    /// </para>
+    /// <returns>The error messages (German, per field) with the index of the offending row.
+    /// Empty when everything is valid.</returns>
+    public static IReadOnlyList<AppPoolThresholdError> ValidateThresholds(
+        IEnumerable<AppPoolOverrideRowViewModel> rows,
+        AppPoolDefaults? defaults)
+    {
+        var errors = new List<AppPoolThresholdError>();
+        var globalWarning = defaults?.MemoryWarningMB ?? 500;
+        var globalCritical = defaults?.MemoryCriticalMB ?? 1000;
+
+        var index = 0;
+        foreach (var row in rows ?? Enumerable.Empty<AppPoolOverrideRowViewModel>())
+        {
+            var rowIndex = index++;
+            if (string.IsNullOrWhiteSpace(row.Name))
+                continue;
+
+            var name = row.Name.Trim();
+
+            if (row.MemoryWarningMB is <= 0)
+            {
+                errors.Add(new AppPoolThresholdError(rowIndex, name, "MemoryWarningMB",
+                    $"AppPool '{name}': Die Speicher-Warngrenze muss größer als 0 MB sein."));
+            }
+
+            if (row.MemoryCriticalMB is <= 0)
+            {
+                errors.Add(new AppPoolThresholdError(rowIndex, name, "MemoryCriticalMB",
+                    $"AppPool '{name}': Die Speicher-Kritischgrenze muss größer als 0 MB sein."));
+            }
+
+            if (row.UptimeWarningHours is <= 0)
+            {
+                errors.Add(new AppPoolThresholdError(rowIndex, name, "UptimeWarningHours",
+                    $"AppPool '{name}': Die Uptime-Warnung muss größer als 0 Stunden sein."));
+            }
+
+            // Warning < critical – with the global value as counterpart if only one is set.
+            if (row.MemoryWarningMB.HasValue && row.MemoryCriticalMB.HasValue)
+            {
+                if (row.MemoryWarningMB.Value >= row.MemoryCriticalMB.Value)
+                {
+                    errors.Add(new AppPoolThresholdError(rowIndex, name, "MemoryWarningMB",
+                        $"AppPool '{name}': Die Speicher-Warngrenze ({row.MemoryWarningMB.Value} MB) muss kleiner als die Kritischgrenze ({row.MemoryCriticalMB.Value} MB) sein."));
+                }
+            }
+            else if (row.MemoryWarningMB.HasValue && row.MemoryWarningMB.Value >= globalCritical)
+            {
+                errors.Add(new AppPoolThresholdError(rowIndex, name, "MemoryWarningMB",
+                    $"AppPool '{name}': Die Speicher-Warngrenze ({row.MemoryWarningMB.Value} MB) muss kleiner als die globale Kritischgrenze ({globalCritical} MB) sein."));
+            }
+            else if (row.MemoryCriticalMB.HasValue && row.MemoryCriticalMB.Value <= globalWarning)
+            {
+                errors.Add(new AppPoolThresholdError(rowIndex, name, "MemoryCriticalMB",
+                    $"AppPool '{name}': Die Speicher-Kritischgrenze ({row.MemoryCriticalMB.Value} MB) muss größer als die globale Warngrenze ({globalWarning} MB) sein."));
+            }
+        }
+
+        return errors;
+    }
+}
+
+/// <summary>
+/// A validation error of a per-pool threshold: the index of the offending row, its pool name,
+/// the field name for the ModelState and the German message.
+/// </summary>
+public record AppPoolThresholdError(int RowIndex, string PoolName, string Field, string Message);
+
+/// <summary>
+/// One row of the AppPool list: the name of the pool (or a wildcard pattern) and the optional
+/// thresholds that deviate from the global defaults.
+/// </summary>
+public class AppPoolOverrideRowViewModel
+{
+    [Display(Name = "AppPool-Name")]
+    public string Name { get; set; } = string.Empty;
+
+    [Display(Name = "Anzeigename")]
+    public string? DisplayName { get; set; }
+
+    /// <summary>
+    /// Whether the pool is monitored. <c>null</c> = not posted (the existing state is kept).
+    /// </summary>
+    [Display(Name = "Aktiviert")]
+    public bool? Enabled { get; set; }
+
+    [Display(Name = "Warnung ab (MB)")]
+    public int? MemoryWarningMB { get; set; }
+
+    [Display(Name = "Kritisch ab (MB)")]
+    public int? MemoryCriticalMB { get; set; }
+
+    [Display(Name = "Uptime-Warnung (h)")]
+    public int? UptimeWarningHours { get; set; }
+
+    /// <summary>
+    /// Carries the unknown fields of the original entry (hidden form field).
+    /// </summary>
+    public string? UnknownFieldsJson { get; set; }
+
+    /// <summary>
+    /// Maps the row to the config.
+    /// <para>
+    /// Only the values posted with the row are used: the display name and the enabled flag come
+    /// from the hidden fields of this very row, the unknown fields exclusively from the hidden
+    /// <c>UnknownFieldsJson</c>. An entry never inherits anything from a different entry – a
+    /// rename therefore cannot pull over the display name or the unknown fields of another pool.
+    /// </para>
+    /// </summary>
+    public AppPoolConfig ToAppPoolConfig()
+    {
+        var config = new AppPoolConfig
+        {
+            Name = Name.Trim(),
+            DisplayName = DisplayName,
+            // A posted value wins, otherwise the entry is active by default.
+            Enabled = Enabled ?? true,
+            MemoryWarningMB = MemoryWarningMB,
+            MemoryCriticalMB = MemoryCriticalMB,
+            UptimeWarningHours = UptimeWarningHours,
+        };
+
+        // The unknown fields of the row. Known property names are discarded – they belong to the
+        // normal fields and would collide with them in the serializer.
+        var unknown = LogScanRowViewModel.ParseUnknownFields(UnknownFieldsJson);
+        if (unknown.Count > 0)
+        {
+            config.ExtensionData = unknown
+                .Where(field => !KnownAppPoolPropertyNames.Contains(field.Key))
+                .ToDictionary(field => field.Key, field => field.Value);
+        }
+
+        return config;
+    }
+
+    /// <summary>
+    /// The JSON names of <see cref="AppPoolConfig"/> – they may not appear in the unknown fields.
+    /// The serializer writes the properties in camelCase, so those are the names that would
+    /// collide with the extension data.
+    /// </summary>
+    internal static readonly HashSet<string> KnownAppPoolPropertyNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "name",
+        "displayName",
+        "enabled",
+        "memoryWarningMB",
+        "memoryCriticalMB",
+        "uptimeWarningHours"
+    };
+
+    public static AppPoolOverrideRowViewModel FromAppPoolConfig(AppPoolConfig config) => new()
+    {
+        Name = config.Name,
+        DisplayName = config.DisplayName,
+        Enabled = config.Enabled,
+        MemoryWarningMB = config.MemoryWarningMB,
+        MemoryCriticalMB = config.MemoryCriticalMB,
+        UptimeWarningHours = config.UptimeWarningHours,
+        UnknownFieldsJson = LogScanRowViewModel.SerializeExtensionData(config.ExtensionData)
+    };
 }
 
 public class AppPoolConfigViewModel

@@ -47,6 +47,8 @@ public class ServersController : Controller
             ServiceTypes = new List<ServiceTypeViewModel>()
         };
 
+        ApplyAppPoolDefaults(viewModel);
+
         return View(viewModel);
     }
 
@@ -62,6 +64,7 @@ public class ServersController : Controller
 
         if (!ModelState.IsValid)
         {
+            ApplyAppPoolDefaults(model);
             return View(model);
         }
 
@@ -76,6 +79,7 @@ public class ServersController : Controller
         catch (Exception ex)
         {
             ModelState.AddModelError("", ex.Message);
+            ApplyAppPoolDefaults(model);
             return View(model);
         }
     }
@@ -138,6 +142,8 @@ public class ServersController : Controller
 
         ViewBag.OriginalName = id;
 
+        ApplyAppPoolDefaults(viewModel);
+
         return View(viewModel);
     }
 
@@ -190,6 +196,7 @@ public class ServersController : Controller
                 foreach (var error in kvp.Value!.Errors)
                     _logger.LogWarning("ModelState error [{Key}]: {Error}", kvp.Key, error.ErrorMessage);
             ViewBag.OriginalName = id;
+            ApplyAppPoolDefaults(model);
             return View(model);
         }
 
@@ -215,12 +222,14 @@ public class ServersController : Controller
                 viewModel.Checks.EmailDelivery.ImapPassword = _configService.DecryptConnectionString(viewModel.Checks.EmailDelivery.ImapPassword);
 
             ViewBag.OriginalName = server.Name;
+            ApplyAppPoolDefaults(viewModel);
             return View(viewModel);
         }
         catch (Exception ex)
         {
             ModelState.AddModelError("", ex.Message);
             ViewBag.OriginalName = id;
+            ApplyAppPoolDefaults(model);
             return View(model);
         }
     }
@@ -229,11 +238,36 @@ public class ServersController : Controller
     {
         var appPools = model.Checks?.AppPools;
         if (appPools is not { Enabled: true }) return;
+
+        // Per-pool thresholds (both modes) – the global defaults are the counterpart.
+        var defaults = _configService.Config?.Features?.AppPools?.Defaults;
+        var rows = appPools.DiscoverAll ? appPools.Overrides : appPools.Pools;
+        foreach (var error in AppPoolChecksViewModel.ValidateThresholds(rows, defaults))
+        {
+            // The error carries the index of the offending row – a duplicated pool name does not
+            // move the message to the first row.
+            ModelState.AddModelError(
+                $"Checks.AppPools.{(appPools.DiscoverAll ? "Overrides" : "Pools")}[{error.RowIndex}].{error.Field}",
+                error.Message);
+        }
+
         if (appPools.DiscoverAll) return;
 
-        if (!appPools.ManualPools.Any(p => !string.IsNullOrWhiteSpace(p)))
+        if (!appPools.ManualPools.Any(p => !string.IsNullOrWhiteSpace(p))
+            && !appPools.Pools.Any(p => !string.IsNullOrWhiteSpace(p.Name)))
             ModelState.AddModelError("",
                 "AppPool-Überwachung (Manuell): Mindestens ein AppPool muss konfiguriert sein.");
+    }
+
+    /// <summary>
+    /// Provides the global AppPool defaults (<c>features.appPools.defaults</c>) to the form, so
+    /// that the view can show them as placeholder of an empty per-pool threshold.
+    /// </summary>
+    private void ApplyAppPoolDefaults(ServerViewModel? model)
+    {
+        if (model?.Checks?.AppPools == null) return;
+
+        model.Checks.AppPools.Defaults = _configService.Config?.Features?.AppPools?.Defaults ?? new AppPoolDefaults();
     }
 
     private void ValidateServiceChecks(ServerViewModel model)

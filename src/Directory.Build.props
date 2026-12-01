@@ -22,10 +22,13 @@
     <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
-  <!-- README/LICENSE liegen im Repo eine Ebene hoeher, im entpackten Quellcode
-       (SimpleAdmin.Sources/) neben dieser Datei. -->
+  <!-- README/LICENSE/CHANGELOG liegen im Repo eine Ebene hoeher, im entpackten Quellcode
+       (SimpleAdmin.Sources/) neben dieser Datei. Die eigene Ablage zuerst pruefen: liegt
+       SimpleAdmin.Sources in einem Host-Repo mit README.md, darf dessen Wurzel nicht gewinnen
+       (sonst fehlt CHANGELOG.md und die Seite "Neuigkeiten" bleibt leer). -->
   <PropertyGroup>
-    <_SimpleAdminRepoRoot Condition="Exists('$(MSBuildThisFileDirectory)../README.md')">$(MSBuildThisFileDirectory)../</_SimpleAdminRepoRoot>
+    <_SimpleAdminRepoRoot Condition="Exists('$(MSBuildThisFileDirectory)CHANGELOG.md')">$(MSBuildThisFileDirectory)</_SimpleAdminRepoRoot>
+    <_SimpleAdminRepoRoot Condition="'$(_SimpleAdminRepoRoot)' == '' And Exists('$(MSBuildThisFileDirectory)../README.md')">$(MSBuildThisFileDirectory)../</_SimpleAdminRepoRoot>
     <_SimpleAdminRepoRoot Condition="'$(_SimpleAdminRepoRoot)' == ''">$(MSBuildThisFileDirectory)</_SimpleAdminRepoRoot>
     <_SimpleAdminIsPackage Condition="'$(MSBuildProjectName)' != 'Minicon.SimpleAdmin.Tests'">true</_SimpleAdminIsPackage>
   </PropertyGroup>

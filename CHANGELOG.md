@@ -9,6 +9,34 @@ unter „Neuigkeiten“ und beschreiben nur, was Anwender bemerken. Technisches 
 (Pakete, Host-Projekte, REST-API, Abhängigkeiten, Tests, Build) steht unter *Entwickler* bzw. *Intern* und wird
 in der WebUI nicht angezeigt.
 
+## [2.41.0] – 2026-12-01 – Speicher- und Laufzeitgrenzen je App-Pool setzen
+
+**Die Grenzen für Arbeitsspeicher und Laufzeit lassen sich jetzt je App-Pool abweichend festlegen, und die Seite „Neuigkeiten“ bleibt auch bei eigenen Hosts gefüllt.**
+
+### Neu
+- **Eigene Grenzen je App-Pool.** Unter **Server → [Server bearbeiten] → Server-Checks → AppPool-Überwachung** tragen die Pools jetzt jeweils eigene Werte für „Warnung ab (MB)“, „Kritisch ab (MB)“ und „Uptime-Warnung (h)“. Im Modus **Alle Pools automatisch** gibt es dafür den neuen Bereich **„Abweichende Grenzen“**: Dort tragen Sie einen einzelnen Pool oder eine ganze Gruppe von Pools (Muster wie `ConfigService*`) ein, die von den globalen Werten abweichen soll.
+- **Leeres Feld = globaler Wert.** Lassen Sie ein Feld leer, gilt der unter **Einstellungen → Features** hinterlegte Standardwert; er wird im Eingabefeld als Platzhalter angezeigt. So sehen Sie auf einen Blick, welcher Wert ohne eigene Angabe wirkt.
+- **Der exakte Name hat Vorrang.** Passen mehrere Einträge auf einen Pool, gewinnt immer der Eintrag mit dem exakten Poolnamen. Greift kein exakter Name, gewinnt das erste passende Muster in der Reihenfolge der Liste.
+- **Beim Umschalten gehen keine Werte verloren.** Wechseln Sie von der manuellen Liste in den Automatikmodus, werden die bereits gesetzten Grenzen als Abweichungen übernommen; ein Hinweis weist darauf hin. Ein leeres Automatikfeld bedeutet: alle Pools nutzen die globalen Werte.
+- **Die wirksamen Grenzen sind sichtbar.** In den Serverdetails stehen neben Arbeitsspeicher und Laufzeit je Pool die tatsächlich geltenden Grenzen (Warnung und kritisch).
+
+### Behoben
+- **Eingestellte App-Pool-Grenzen gingen beim Speichern verloren.** Im Modus „Alle Pools automatisch“ wurden die hinterlegten Grenzen beim Speichern stillschweigend verworfen. Sie bleiben jetzt erhalten.
+- **Muster wie `ConfigService*` wurden ignoriert.** Bisher wirkten solche Einträge nur bei exakt passenden Poolnamen; jetzt greifen sie für alle passenden Pools.
+- **Die Prüfung der Grenzen greift jetzt auch an den globalen Werten.** Die Warngrenze muss kleiner sein als die kritische Grenze – derselbe Hinweis erscheint nun auch unter **Einstellungen → Features**, wenn die globalen Werte ungültig sind. Bei abweichenden Pool-Werten wird der jeweils andere Wert – der globale, falls nötig – zum Vergleich herangezogen.
+- **Die Seite „Neuigkeiten“ bleibt gefüllt.** Bei eigenen Installationen, die SimpleAdmin aus den mitgelieferten Quellen bauen, blieb die Seite zuvor leer („Für diese Version sind keine Versionshinweise enthalten“). Die Versionshinweise werden jetzt auch dort zuverlässig angezeigt.
+
+### Entwickler
+- Pro-Pool-Grenzen in `config.json` unter `server.checks.appPools.pools[]`: `memoryWarningMB`, `memoryCriticalMB` und `uptimeWarningHours` (`int?`; `null` = globaler Wert aus `features.appPools.defaults`). Die Auflösung ist in beiden Erkennungsmodi identisch (`AppPoolChecker.ResolveOverride`): ein exakter Name (case-insensitiv) gewinnt immer, sonst der erste Eintrag in Listenreihenfolge, dessen Wildcard-Muster passt; nur Einträge mit `enabled: true` wirken als Überschreibung.
+- Die WebUI bindet die Pools als Zeilenliste (`AppPoolOverrideRowViewModel`); der manuelle Modus bearbeitet `Pools`, der Automatikmodus `Overrides` („Abweichende Grenzen“). Beide werden als `pools[]` gespeichert, gespeichert wird nur die Liste des aktiven Modus. Die geposteten Merkmale `PoolsPosted`/`OverridesPosted` unterscheiden eine leere Liste (neues Formular) von einem alten Formular, das den Abschnitt nicht mitgesendet hat – im zweiten Fall bleibt die bestehende Liste unverändert erhalten.
+- Validierung (`AppPoolChecksViewModel.ValidateThresholds`): alle Werte größer als 0, Warngrenze kleiner als kritische Grenze; ist nur einer der beiden Speicherwerte gesetzt, wird gegen den globalen Gegenwert geprüft. Die Meldung nennt den Zeilenindex und hängt am betroffenen Feld. Dieselbe Prüfung gilt für die globalen Werte (`AppPoolDefaultsValidator`, aufgerufen in `SettingsController.Features`).
+- Unbekannte Felder eines Eintrags bleiben je Pool erhalten: `ConfigurationService.StableListKey` identifiziert `AppPoolConfig` über den Namen (case-insensitiv, nur bei eindeutigem Schlüssel). Eine Zeile erbt nie den Anzeigenamen oder die unbekannten Felder eines anderen Eintrags; die bekannten Property-Namen werden aus den unbekannten Feldern verworfen.
+- `src/Directory.Build.props` sucht `_SimpleAdminRepoRoot` zuerst im eigenen Ordner von `Directory.Build.props` und erst danach im Elternordner. Hosts, die die WebUI aus den entpackten Quellen (`SimpleAdmin.Sources/`) in einem Repository mit eigener `README.md` bauen, fanden sonst den Host-Root; `CHANGELOG.md` wurde dadurch nicht eingebettet und die Seite „Neuigkeiten“ blieb leer.
+- Die Serverdetails (`Status/Details`) zeigen die wirksamen Speichergrenzen (Warnung und kritisch) je Pool an. README und die eingebaute Hilfe (`/Documentation`) beschreiben die Grenzen je Pool und ihre Auflösung.
+
+### Intern
+- Neue Tests: `AppPoolThresholdTests` (Auflösung exakter Name vor Wildcard, Wildcard-Treffer, Listenreihenfolge, deaktivierte Einträge, Roundtrip beider Modi inkl. Erhalt unbekannter Felder, Validierung) und `AppPoolNachbesserungTests` (keine Vererbung fremder Felder, Erhalt unbekannter Felder über den echten Speicherweg, Zeilenindex bei doppelten Namen, Validierung der globalen Werte).
+
 ## [2.40.0] – 2026-11-26 – Protokollüberwachung erkennt offene und fehlende Läufe
 
 **Die Protokollüberwachung erkennt jetzt auch Läufe, die hängen geblieben sind, und meldet, wenn ein erwarteter Lauf ganz ausgefallen ist.**
@@ -454,6 +482,7 @@ in der WebUI nicht angezeigt.
 - Die Versionshistorie bis 2.25.2 ist in den GitHub-Releases dieses Repos nicht enthalten; die Pakete bleiben auf nuget.org verfügbar.
 
 
+[2.41.0]: https://github.com/Minicon-eG/Minicon.SimpleAdmin/compare/v2.40.0...v2.41.0
 [2.40.0]: https://github.com/Minicon-eG/Minicon.SimpleAdmin/compare/v2.39.0...v2.40.0
 [2.39.0]: https://github.com/Minicon-eG/Minicon.SimpleAdmin/compare/v2.38.1...v2.39.0
 [2.38.1]: https://github.com/Minicon-eG/Minicon.SimpleAdmin/compare/v2.38.0...v2.38.1

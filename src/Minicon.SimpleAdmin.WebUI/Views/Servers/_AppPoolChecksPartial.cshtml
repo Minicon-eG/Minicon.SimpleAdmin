@@ -1,6 +1,91 @@
-@model Minicon.SimpleAdmin.WebUI.ViewModels.ServerChecksViewModel
+@using Minicon.SimpleAdmin.WebUI.ViewModels
+@model ServerChecksViewModel
 @{
-    var appPools = Model?.AppPools ?? new Minicon.SimpleAdmin.WebUI.ViewModels.AppPoolChecksViewModel();
+    var appPools = Model?.AppPools ?? new AppPoolChecksViewModel();
+
+    // Globale Standardwerte (features.appPools.defaults) – sie werden als Platzhalter der
+    // leeren Grenzfelder angezeigt. Leer = globaler Wert.
+    var globalWarningMB = appPools.Defaults?.MemoryWarningMB ?? 500;
+    var globalCriticalMB = appPools.Defaults?.MemoryCriticalMB ?? 1000;
+    var globalUptimeHours = appPools.Defaults?.UptimeWarningHours ?? 168;
+
+    // Modellfehler je Feld (Key: Checks.AppPools.<Liste>[i].<Feld>)
+    string FieldError(string list, int index, string field)
+    {
+        var key = $"Checks.AppPools.{list}[{index}].{field}";
+        var entry = ViewData.ModelState[key];
+        if (entry == null || entry.Errors.Count == 0)
+            return string.Empty;
+        return string.Join(" ", entry.Errors.Select(e => e.ErrorMessage));
+    }
+
+    void RenderThresholdRow(string list, int index, AppPoolOverrideRowViewModel? row,
+        string placeholderName, string labelName, string? prefixOverride = null)
+    {
+        // Das Präfix ist der Feld-Präfix (Checks.AppPools.<Liste>[i]). Im Template wird es über
+        // __PREFIX__ ersetzt, damit neue Zeilen mit dem korrekten Index gepostet werden.
+        var p = prefixOverride ?? $"Checks.AppPools.{list}[{index}]";
+        <div class="apppool-pool-item border rounded p-2 mb-2" data-pool-index="@index">
+            @* Die unbekannten Felder des Original-Eintrags werden durch das Formular getragen, damit
+               sie beim Bearbeiten der Liste nicht verloren gehen. *@
+            <input type="hidden" name="@(p).UnknownFieldsJson" value="@(row?.UnknownFieldsJson)" />
+            <input type="hidden" name="@(p).DisplayName" value="@(row?.DisplayName)" />
+            <input type="hidden" name="@(p).Enabled" value="@((row?.Enabled ?? true) ? "true" : "false")" />
+            <div class="row g-2">
+                <div class="col-md-5">
+                    <label class="form-label small mb-0" for="@(p)_Name">@(labelName)</label>
+                    <input type="text" id="@(p)_Name" name="@(p).Name" value="@(row?.Name)"
+                           class="form-control form-control-sm font-monospace"
+                           placeholder="@placeholderName" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small mb-0" for="@(p)_MemoryWarningMB">Warnung ab (MB)</label>
+                    <input type="number" id="@(p)_MemoryWarningMB" name="@(p).MemoryWarningMB"
+                           value="@(row?.MemoryWarningMB)" class="form-control form-control-sm"
+                           placeholder="global: @globalWarningMB" />
+                    @{
+                        var warnErr = FieldError(list, index, "MemoryWarningMB");
+                    }
+                    @if (!string.IsNullOrEmpty(warnErr))
+                    {
+                        <span class="text-danger small d-block">@warnErr</span>
+                    }
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small mb-0" for="@(p)_MemoryCriticalMB">Kritisch ab (MB)</label>
+                    <input type="number" id="@(p)_MemoryCriticalMB" name="@(p).MemoryCriticalMB"
+                           value="@(row?.MemoryCriticalMB)" class="form-control form-control-sm"
+                           placeholder="global: @globalCriticalMB" />
+                    @{
+                        var critErr = FieldError(list, index, "MemoryCriticalMB");
+                    }
+                    @if (!string.IsNullOrEmpty(critErr))
+                    {
+                        <span class="text-danger small d-block">@critErr</span>
+                    }
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small mb-0" for="@(p)_UptimeWarningHours">Uptime-Warnung (h)</label>
+                    <input type="number" id="@(p)_UptimeWarningHours" name="@(p).UptimeWarningHours"
+                           value="@(row?.UptimeWarningHours)" class="form-control form-control-sm"
+                           placeholder="global: @globalUptimeHours" />
+                    @{
+                        var upErr = FieldError(list, index, "UptimeWarningHours");
+                    }
+                    @if (!string.IsNullOrEmpty(upErr))
+                    {
+                        <span class="text-danger small d-block">@upErr</span>
+                    }
+                </div>
+            </div>
+            <div class="text-end mt-1">
+                <button type="button" class="btn btn-sm btn-outline-danger" onclick="removeAppPoolRow(this, '@list')"
+                        title="Entfernen">
+                    <i class="bi bi-trash"></i> Entfernen
+                </button>
+            </div>
+        </div>
+    }
 }
 
 <div class="card mb-4">
@@ -14,7 +99,7 @@
     <div class="card-body">
         <!-- Hilfe-Bereich (eingeklappt) -->
         <div class="collapse mb-3" id="appPoolHelp">
-            <div class="card card-body bg-light">
+            <div class="card card-body">
                 <h6><i class="bi bi-info-circle me-1"></i>So funktioniert die AppPool-Überwachung</h6>
                 <p class="mb-2">
                     SimpleAdmin kann IIS Application Pools auf diesem Server überwachen und deren Status,
@@ -30,7 +115,7 @@
 
                 <h6 class="mt-3">Zwei Modi verfügbar</h6>
                 <table class="table table-sm table-bordered mb-2">
-                    <thead class="table-light">
+                    <thead>
                         <tr><th>Modus</th><th>Beschreibung</th><th>Anwendungsfall</th></tr>
                     </thead>
                     <tbody>
@@ -54,6 +139,18 @@
                     <li><code>*Test*</code> – Enthält "Test"</li>
                     <li><code>*_Dev</code> – Endet mit "_Dev"</li>
                 </ul>
+
+                <h6 class="mt-3">Grenzen je Pool</h6>
+                <p class="mb-2">
+                    Die globalen Standardwerte (Speicher-Warnung, Speicher-Kritisch, Uptime-Warnung) werden unter
+                    <em>Einstellungen → Features → AppPool-Monitoring</em> gesetzt und gelten für alle Pools.
+                    Pro Pool kann davon abgewichen werden: leeres Feld = globaler Wert, ein eigener Wert überschreibt ihn.
+                </p>
+                <ul class="mb-0">
+                    <li>Ein exakter Poolname hat immer Vorrang vor einem Wildcard-Muster.</li>
+                    <li>Greift kein exakter Name, gewinnt das erste passende Muster in der Listenreihenfolge.</li>
+                    <li>Deaktivierte Einträge wirken nicht als Überschreibung – die Oberfläche schaltet sie nicht um.</li>
+                </ul>
             </div>
         </div>
 
@@ -71,6 +168,11 @@
         </div>
 
         <div id="appPoolsConfig" style="@(appPools.Enabled ? "" : "display: none;")">
+            @* Merkmale: die Abschnitte wurden vom Formular gepostet. Nur ohne Merkmal (altes
+               Formular) wird die bestehende Liste behalten – mit Merkmal und leerer Liste wird
+               die Liste leer gespeichert. *@
+            <input type="hidden" name="Checks.AppPools.PoolsPosted" value="true" />
+            <input type="hidden" name="Checks.AppPools.OverridesPosted" value="true" />
             <hr />
 
             <!-- Modus-Auswahl: Auto-Discovery -->
@@ -126,6 +228,38 @@
                         Wildcards: <code>Test*</code>, <code>*Test*</code>, <code>*_Dev</code>
                     </div>
                 </div>
+
+                <!-- Auto-Discovery: abweichende Grenzen -->
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <label class="form-label mb-0">
+                            <i class="bi bi-sliders me-1"></i>Abweichende Grenzen
+                            <span class="text-muted fw-normal">(optional)</span>
+                        </label>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="addAppPoolRow('Overrides')">
+                            <i class="bi bi-plus-circle me-1"></i>Hinzufügen
+                        </button>
+                    </div>
+                    <div class="form-text mb-2">
+                        Alle erkannten Pools werden mit den globalen Grenzen überwacht. Mit einem Eintrag hier
+                        weichen ein Pool (exakter Name) oder eine Gruppe von Pools (Wildcard) davon ab.
+                        Leere Grenzfelder verwenden den globalen Wert.
+                    </div>
+                    <div id="appPoolOverrides">
+                        @for (int i = 0; i < appPools.Overrides.Count; i++)
+                        {
+                            RenderThresholdRow("Overrides", i, appPools.Overrides[i],
+                                "z.B. DefaultAppPool oder ConfigService*", "AppPool-Name oder Muster");
+                        }
+                    </div>
+                    <div id="noAppPoolOverrides" class="text-muted small @(appPools.Overrides.Count > 0 ? "d-none" : "")">
+                        Keine Abweichungen – alle Pools nutzen die globalen Grenzen.
+                    </div>
+                    <div id="appPoolOverridesNotice" class="alert alert-info small mt-2 d-none" role="status">
+                        <i class="bi bi-info-circle me-1"></i>
+                        Die Grenzen aus der manuellen Liste wurden als Abweichungen übernommen.
+                    </div>
+                </div>
             </div>
 
             <!-- Manueller Modus: Pool-Liste -->
@@ -139,33 +273,26 @@
                         <label class="form-label mb-0">
                             <i class="bi bi-list-check me-1"></i>Zu überwachende AppPools
                         </label>
-                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="addManualPool()">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="addAppPoolRow('Pools')">
                             <i class="bi bi-plus-circle me-1"></i>Hinzufügen
                         </button>
                     </div>
-                    <div id="manualPools">
-                        @for (int i = 0; i < appPools.ManualPools.Count; i++)
+                    <div class="form-text mb-2">
+                        Exakte Namen oder Wildcards: <code>ConfigService*</code>, <code>*AppPool</code>, <code>*Service*</code>.
+                        Leere Grenzfelder verwenden den globalen Wert.
+                    </div>
+                    <div id="appPoolPools">
+                        @for (int i = 0; i < appPools.Pools.Count; i++)
                         {
-                            <div class="input-group mb-2 manual-pool-item" data-index="@i">
-                                <input type="text" class="form-control font-monospace"
-                                       name="Checks.AppPools.ManualPools[@i]"
-                                       value="@appPools.ManualPools[i]"
-                                       placeholder="z.B. DefaultAppPool oder ConfigService*" />
-                                <button type="button" class="btn btn-outline-danger" onclick="removeManualPool(this)"
-                                        title="Entfernen">
-                                    <i class="bi bi-trash"></i>
-                                </button>
-                            </div>
+                            RenderThresholdRow("Pools", i, appPools.Pools[i],
+                                "z.B. DefaultAppPool oder ConfigService*", "AppPool-Name oder Muster");
                         }
                     </div>
-                    <div id="noManualPools" class="text-muted small @(appPools.ManualPools.Count > 0 ? "d-none" : "")">
+                    <div id="noAppPoolPools" class="text-muted small @(appPools.Pools.Count > 0 ? "d-none" : "")">
                         Keine Einträge – es werden keine Pools überwacht.
                     </div>
                     <div id="manualPoolsRequiredError" class="text-danger small mt-2" style="display:none;">
                         Mindestens ein AppPool muss konfiguriert sein wenn die Überwachung aktiv ist.
-                    </div>
-                    <div class="form-text mt-1">
-                        Exakte Namen oder Wildcards: <code>ConfigService*</code>, <code>*AppPool</code>, <code>*Service*</code>
                     </div>
                 </div>
             </div>
@@ -177,10 +304,12 @@
                 <div class="d-flex align-items-start">
                     <i class="bi bi-sliders me-2 mt-1"></i>
                     <div>
-                        <strong>Schwellwerte anpassen?</strong><br />
+                        <strong>Globale Standardwerte und Abweichungen</strong><br />
                         <small>
-                            Memory-Limits und Uptime-Warnungen werden global konfiguriert unter
-                            <a href="/Settings/Features" class="alert-link">Einstellungen → Features → AppPool-Monitoring</a>.
+                            Die globalen Standardwerte für Speicher und Uptime werden unter
+                            <a href="/Settings/Features" class="alert-link">Einstellungen → Features → AppPool-Monitoring</a>
+                            gesetzt und gelten für alle Pools. Oben je Pool abweichende Grenzen eintragen –
+                            ein leeres Feld verwendet weiterhin den globalen Wert.
                         </small>
                     </div>
                 </div>
@@ -188,6 +317,13 @@
         </div>
     </div>
 </div>
+
+<template id="appPoolRowTemplate">
+    @{
+        RenderThresholdRow("__LIST__", 0, null, "z.B. DefaultAppPool oder ConfigService*",
+            "AppPool-Name oder Muster", "__PREFIX__");
+    }
+</template>
 
 <script>
     // AppPool-Überwachung aktivieren/deaktivieren
@@ -201,7 +337,74 @@
         document.getElementById('autoDiscoverySection').style.display = isAutoDiscovery ? '' : 'none';
         document.getElementById('manualSection').style.display = isAutoDiscovery ? 'none' : '';
         this.closest('.card').classList.toggle('border-primary', isAutoDiscovery);
+
+        // Beim Wechsel von "manuell" nach "Alle Pools automatisch" gehen die Grenzen der
+        // manuellen Liste nicht verloren: die Zeilen mit mindestens einer gesetzten Grenze
+        // werden als Override-Zeilen vorbefüllt. Beim Wechsel zurück wird nichts übernommen.
+        if (isAutoDiscovery) {
+            prefillAppPoolOverridesFromManual();
+        }
     });
+
+    // Übernimmt die Grenzen der manuellen Liste in die Override-Liste (nur Zeilen mit
+    // mindestens einer gesetzten Grenze). Vorhandene Override-Zeilen bleiben unverändert.
+    function prefillAppPoolOverridesFromManual() {
+        const manual = document.getElementById('appPoolPools');
+        const overrides = document.getElementById('appPoolOverrides');
+        if (!manual || !overrides) return;
+
+        // Bereits vorhandene Override-Zeilen: die Namen gelten als bereits übernommen.
+        const existing = new Set(
+            [...overrides.querySelectorAll('input[name$=".Name"]')]
+                .map(input => input.value.trim().toLowerCase()));
+
+        let copied = 0;
+        [...manual.querySelectorAll('.apppool-pool-item')].forEach(item => {
+            const nameInput = item.querySelector('input[name$=".Name"]');
+            const name = nameInput ? nameInput.value.trim() : '';
+            if (!name || existing.has(name.toLowerCase())) return;
+
+            // Nur Zeilen mit mindestens einer gesetzten Grenze sind eine Abweichung.
+            const hasThreshold = ['MemoryWarningMB', 'MemoryCriticalMB', 'UptimeWarningHours']
+                .some(suffix => {
+                    const field = item.querySelector(`input[name$=".${suffix}"]`);
+                    return field && field.value.trim() !== '';
+                });
+            if (!hasThreshold) return;
+
+            const idx = overrides.querySelectorAll('.apppool-pool-item').length;
+            const prefix = `Checks.AppPools.Overrides[${idx}]`;
+            const html = document.getElementById('appPoolRowTemplate').innerHTML
+                .replaceAll('__PREFIX__', prefix)
+                .replaceAll('__LIST__', 'Overrides');
+            overrides.insertAdjacentHTML('beforeend', html);
+
+            // Die Werte der manuellen Zeile übernehmen.
+            const newItem = overrides.lastElementChild;
+            const setValue = (suffix, value) => {
+                const field = newItem.querySelector(`input[name$=".${suffix}"]`);
+                if (field) field.value = value;
+            };
+            const copyValue = (suffix) => {
+                const source = item.querySelector(`input[name$=".${suffix}"]`);
+                setValue(suffix, source ? source.value : '');
+            };
+            copyValue('Name');
+            copyValue('MemoryWarningMB');
+            copyValue('MemoryCriticalMB');
+            copyValue('UptimeWarningHours');
+            copyValue('DisplayName');
+            copyValue('Enabled');
+            copyValue('UnknownFieldsJson');
+
+            existing.add(name.toLowerCase());
+            copied++;
+        });
+
+        document.getElementById('noAppPoolOverrides')?.classList.toggle('d-none', copied > 0
+            || overrides.querySelectorAll('.apppool-pool-item').length > 0);
+        document.getElementById('appPoolOverridesNotice')?.classList.toggle('d-none', copied === 0);
+    }
 
     // Validation: manual mode requires at least one pool
     document.querySelector('form')?.addEventListener('submit', function(e) {
@@ -212,7 +415,7 @@
         const discoverAll = document.getElementById('discoverAllPools')?.checked;
         if (!enabled || discoverAll) return;
 
-        const hasPool = [...document.querySelectorAll('.manual-pool-item input[type="text"]')]
+        const hasPool = [...document.querySelectorAll('#appPoolPools .apppool-pool-item input[name$=".Name"]')]
             .some(function(t) { return t.value.trim().length > 0; });
         if (!hasPool) {
             errorEl.style.display = '';
@@ -255,37 +458,49 @@
         ignoredPoolIndex = document.querySelectorAll('.ignored-pool-item').length;
     }
 
-    // Manual pools list management
-    let manualPoolIndex = @appPools.ManualPools.Count;
+    // AppPool-Listen (Pools = manueller Modus, Overrides = Auto-Discovery)
+    const appPoolListIds = { Pools: 'appPoolPools', Overrides: 'appPoolOverrides' };
+    const appPoolEmptyIds = { Pools: 'noAppPoolPools', Overrides: 'noAppPoolOverrides' };
 
-    function addManualPool() {
-        const i = manualPoolIndex++;
-        const html = `<div class="input-group mb-2 manual-pool-item" data-index="${i}">
-            <input type="text" class="form-control font-monospace"
-                   name="Checks.AppPools.ManualPools[${i}]"
-                   placeholder="z.B. DefaultAppPool oder ConfigService*" />
-            <button type="button" class="btn btn-outline-danger" onclick="removeManualPool(this)" title="Entfernen">
-                <i class="bi bi-trash"></i>
-            </button>
-        </div>`;
-        document.getElementById('manualPools').insertAdjacentHTML('beforeend', html);
-        document.getElementById('noManualPools').classList.add('d-none');
+    function addAppPoolRow(list) {
+        const listId = appPoolListIds[list];
+        const container = document.getElementById(listId);
+        if (!container) return;
+
+        const idx = container.querySelectorAll('.apppool-pool-item').length;
+        const prefix = `Checks.AppPools.${list}[${idx}]`;
+        const html = document.getElementById('appPoolRowTemplate').innerHTML
+            .replaceAll('__PREFIX__', prefix)
+            .replaceAll('__LIST__', list);
+
+        container.insertAdjacentHTML('beforeend', html);
+        document.getElementById(appPoolEmptyIds[list])?.classList.add('d-none');
     }
 
-    function removeManualPool(btn) {
-        btn.closest('.manual-pool-item').remove();
-        reindexManualPools();
-        if (!document.querySelector('.manual-pool-item'))
-            document.getElementById('noManualPools').classList.remove('d-none');
+    function removeAppPoolRow(btn, list) {
+        btn.closest('.apppool-pool-item').remove();
+        reindexAppPoolRows(list);
+        const container = document.getElementById(appPoolListIds[list]);
+        if (container && !container.querySelector('.apppool-pool-item'))
+            document.getElementById(appPoolEmptyIds[list])?.classList.remove('d-none');
     }
 
-    function reindexManualPools() {
-        document.querySelectorAll('.manual-pool-item').forEach((item, idx) => {
-            item.dataset.index = idx;
-            item.querySelectorAll('input').forEach(el => {
-                el.name = el.name.replace(/ManualPools\[\d+\]/, `ManualPools[${idx}]`);
+    function reindexAppPoolRows(list) {
+        const container = document.getElementById(appPoolListIds[list]);
+        if (!container) return;
+
+        const re = new RegExp('Checks\\.AppPools\\.' + list + '\\[\\d+\\]', 'g');
+        container.querySelectorAll('.apppool-pool-item').forEach((item, idx) => {
+            item.dataset.poolIndex = idx;
+            item.querySelectorAll('[name]').forEach(el => {
+                el.name = el.name.replace(re, `Checks.AppPools.${list}[${idx}]`);
+            });
+            item.querySelectorAll('[id]').forEach(el => {
+                el.id = el.id.replace(re, `Checks.AppPools.${list}[${idx}]`);
+            });
+            item.querySelectorAll('label[for]').forEach(el => {
+                el.htmlFor = el.htmlFor.replace(re, `Checks.AppPools.${list}[${idx}]`);
             });
         });
-        manualPoolIndex = document.querySelectorAll('.manual-pool-item').length;
     }
 </script>
